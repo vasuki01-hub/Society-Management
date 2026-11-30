@@ -1919,7 +1919,7 @@
                     <circle cx="49" cy="15" r="6" fill="#F59E0B" />
                 </svg>
                 <div class="brand-title-group">
-                    <h1>Green Park</h1>
+                    <h1 id="login-brand-name">Green Park Society</h1>
                     <div class="brand-subtitle">Society Management Portal</div>
                 </div>
             </div>
@@ -1972,8 +1972,8 @@
                     <circle cx="49" cy="15" r="6" fill="#F59E0B" />
                 </svg>
                 <div class="brand-title-group">
-                    <h1 data-lang="title">Society Maintenance &amp; Expenses Manager</h1>
-                    <div class="brand-subtitle">Green Park Society • Block 3 Financial Hub</div>
+                    <h1 id="header-brand-title" data-lang="title">Society Maintenance &amp; Expenses Manager</h1>
+                    <div class="brand-subtitle" id="header-brand-subtitle">Green Park Society • Financial Hub</div>
                 </div>
             </div>
             <div class="header-right">
@@ -1997,10 +1997,12 @@
             <div class="stat-card collected">
                 <div class="stat-label" data-lang="total_collected">Total Collected</div>
                 <div id="total-collected" class="stat-value amount">₹0.00</div>
+                <div id="collected-cf-note" style="font-size:0.78rem; font-weight:700; color:var(--text-muted); display:none;"></div>
             </div>
             <div class="stat-card balance">
                 <div class="stat-label" data-lang="balance">Current Balance</div>
                 <div id="balance" class="stat-value amount">₹0.00</div>
+                <div id="balance-cf-note" style="font-size:0.78rem; font-weight:700; color:var(--text-muted); display:none;"></div>
             </div>
         </section>
 
@@ -2121,6 +2123,38 @@
             <div class="section-title">
                 <h2 data-lang="add_maintenance_payment">Add Maintenance Payment</h2>
             </div>
+
+            <!-- Wing / Building Previous Carry-Forward Balance (Reserve Fund) -->
+            <div class="floor-progress-section" style="margin-bottom:24px; background:linear-gradient(135deg, rgba(238,242,255,0.85), rgba(236,253,245,0.85));">
+                <div class="floor-progress-header" style="margin-bottom:14px;">
+                    <div>
+                        <h3 style="font-size:1.1rem; font-weight:800; color:var(--heading);">🏦 Wing / Building Carry-Forward Balance (Opening / Reserve Fund)</h3>
+                        <p style="font-size:0.84rem; color:var(--text-muted); margin-top:2px;">
+                            Track leftover funds from previous periods. Factored into overall wing balance without affecting individual flat monthly dues.
+                        </p>
+                    </div>
+                    <div class="floor-progress-stats" id="cf-summary-pills"></div>
+                </div>
+                <form id="carry-forward-form" class="neu-form" style="margin-bottom:16px; padding:16px;">
+                    <div class="form-field">
+                        <label for="cf-date">Date</label>
+                        <input type="date" id="cf-date" required>
+                    </div>
+                    <div class="form-field">
+                        <label for="cf-amount">Carry-Forward Amount (₹)</label>
+                        <input type="number" id="cf-amount" step="0.01" min="0" placeholder="e.g., 15000" required>
+                    </div>
+                    <div class="form-field">
+                        <label for="cf-remarks">Remarks / Notes</label>
+                        <input type="text" id="cf-remarks" placeholder="e.g., Opening reserve from previous term">
+                    </div>
+                    <div class="form-field" style="justify-content:flex-end;">
+                        <button type="submit" class="btn">+ Add Carry-Forward</button>
+                    </div>
+                </form>
+                <div id="carry-forward-table-container"></div>
+            </div>
+
             <form id="payment-form" class="neu-form">
                 <div class="form-field">
                     <label for="pay-flat">Flat No.</label>
@@ -2663,6 +2697,7 @@
         let paymentModes = [...DEFAULT_PAYMENT_MODES];
         let flatsList = DEFAULT_FLATS.map(f => ({ ...f }));
         let fixedMaintenanceRules = DEFAULT_FIXED_MAINT.map(r => ({ ...r }));
+        let wingCarryForwardEntries = [];
         let userProfile = { ...DEFAULT_PROFILE };
         let appPassword = DEFAULT_PASSWORD;
 
@@ -2941,6 +2976,27 @@
             return sign + integer + '.' + decimal;
         }
 
+        function getSocietyName() {
+            return (userProfile && userProfile.name ? userProfile.name : DEFAULT_PROFILE.name).trim() || 'Society Portal';
+        }
+
+        function getSocietyFilePrefix() {
+            return getSocietyName().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Society';
+        }
+
+        function applySocietyBranding() {
+            const name = getSocietyName();
+            document.title = `${name} | Maintenance & Expenses Portal`;
+            const loginBrand = document.getElementById('login-brand-name');
+            if (loginBrand) loginBrand.textContent = name;
+            const headerSubtitle = document.getElementById('header-brand-subtitle');
+            if (headerSubtitle) headerSubtitle.textContent = `${name} • Financial Hub`;
+        }
+
+        function getTotalCarryForward() {
+            return (wingCarryForwardEntries || []).reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+        }
+
         function getPaymentTotal(p) {
             return (parseFloat(p && p.amount) || 0) + (parseFloat(p && p.prevAmount) || 0);
         }
@@ -3001,6 +3057,7 @@
                     paymentModes,
                     flatsList,
                     fixedMaintenanceRules,
+                    wingCarryForwardEntries,
                     userProfile,
                     appPassword
                 }));
@@ -3021,9 +3078,11 @@
                 paymentModes = (data.paymentModes && data.paymentModes.length) ? data.paymentModes : [...DEFAULT_PAYMENT_MODES];
                 flatsList = (data.flatsList && data.flatsList.length) ? data.flatsList : DEFAULT_FLATS.map(f => ({ ...f }));
                 fixedMaintenanceRules = Array.isArray(data.fixedMaintenanceRules) ? data.fixedMaintenanceRules : DEFAULT_FIXED_MAINT.map(r => ({ ...r }));
+                wingCarryForwardEntries = Array.isArray(data.wingCarryForwardEntries) ? data.wingCarryForwardEntries : [];
                 syncFlatHelpers();
                 userProfile = { ...DEFAULT_PROFILE, ...(data.userProfile || {}), email: PERMANENT_LOGIN_EMAIL };
                 appPassword = data.appPassword || DEFAULT_PASSWORD;
+                applySocietyBranding();
                 return true;
             } catch (e) {
                 return false;
@@ -3043,9 +3102,11 @@
                     paymentModes = (data.paymentModes && data.paymentModes.length) ? data.paymentModes : [...DEFAULT_PAYMENT_MODES];
                     flatsList = (data.flatsList && data.flatsList.length) ? data.flatsList : DEFAULT_FLATS.map(f => ({ ...f }));
                     fixedMaintenanceRules = Array.isArray(data.fixedMaintenanceRules) ? data.fixedMaintenanceRules : DEFAULT_FIXED_MAINT.map(r => ({ ...r }));
+                    wingCarryForwardEntries = Array.isArray(data.wingCarryForwardEntries) ? data.wingCarryForwardEntries : [];
                     syncFlatHelpers();
                     userProfile = { ...DEFAULT_PROFILE, ...(data.userProfile || {}), email: PERMANENT_LOGIN_EMAIL };
                     if (data.appPassword) appPassword = data.appPassword;
+                    applySocietyBranding();
                     saveLocalBackup();
                 }
                 document.getElementById('sync-status').textContent = "Cloud Synced";
@@ -3071,6 +3132,7 @@
                     paymentModes,
                     flatsList,
                     fixedMaintenanceRules,
+                    wingCarryForwardEntries,
                     userProfile,
                     appPassword,
                     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -3353,12 +3415,32 @@
         function updateDashboard() {
             const totalExp = expenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
             const totalPay = payments.reduce((sum, p) => sum + getPaymentTotal(p), 0);
-            const balance = totalPay - totalExp;
+            const totalCF = getTotalCarryForward();
+            const balance = (totalCF + totalPay) - totalExp;
             document.getElementById('total-expenses').textContent = formatIndianRupees(totalExp);
             document.getElementById('total-collected').textContent = formatIndianRupees(totalPay);
             const balEl = document.getElementById('balance');
             balEl.textContent = formatIndianRupees(balance);
             balEl.style.color = balance >= 0 ? '#059669' : '#e11d48';
+
+            const colNote = document.getElementById('collected-cf-note');
+            const balNote = document.getElementById('balance-cf-note');
+            if (colNote) {
+                if (totalCF > 0) {
+                    colNote.textContent = `+ ${formatIndianRupees(totalCF)} Wing Carry-Forward`;
+                    colNote.style.display = 'block';
+                } else {
+                    colNote.style.display = 'none';
+                }
+            }
+            if (balNote) {
+                if (totalCF > 0) {
+                    balNote.textContent = `Includes ${formatIndianRupees(totalCF)} Carry-Forward Reserve`;
+                    balNote.style.display = 'block';
+                } else {
+                    balNote.style.display = 'none';
+                }
+            }
         }
 
         function onDashboardMonthChange() {
@@ -3824,7 +3906,111 @@
             return { wrapper, monthTotal };
         }
 
+        function renderCarryForwardSection() {
+            const pillsEl = document.getElementById('cf-summary-pills');
+            const container = document.getElementById('carry-forward-table-container');
+            if (!pillsEl || !container) return;
+
+            const totalCF = getTotalCarryForward();
+            const totalFlatCollected = payments.reduce((s, p) => s + getPaymentTotal(p), 0);
+            const totalExp = expenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+            const overallWingFunds = totalCF + totalFlatCollected;
+            const netWingBalance = overallWingFunds - totalExp;
+
+            pillsEl.innerHTML = `
+                <span class="cal-pill balance-text">Carry-Forward: ${formatIndianRupees(totalCF)}</span>
+                <span class="cal-pill credit-text">Total Wing Funds: ${formatIndianRupees(overallWingFunds)}</span>
+                <span class="cal-pill" style="color:${netWingBalance >= 0 ? 'var(--emerald-dark)' : 'var(--rose-dark)'};">Net Wing Balance: ${formatIndianRupees(netWingBalance)}</span>
+            `;
+
+            if (!wingCarryForwardEntries.length) {
+                container.innerHTML = '<div class="no-data" style="padding:16px;">No opening or carry-forward balance entries added yet.</div>';
+                return;
+            }
+
+            const sorted = wingCarryForwardEntries.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            const wrap = document.createElement('div');
+            wrap.className = 'table-responsive';
+            wrap.innerHTML = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Sr. No.</th>
+                            <th>Date</th>
+                            <th>Remarks / Notes</th>
+                            <th style="text-align:right;">Amount</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${sorted.map((item, i) => {
+                            const globalIdx = wingCarryForwardEntries.indexOf(item);
+                            return `
+                                <tr id="cf-row-${globalIdx}">
+                                    <td><strong>${i + 1}</strong></td>
+                                    <td style="white-space:nowrap;">${escapeHTML(formatDateDisplay(item.date))}</td>
+                                    <td>${renderDescWithReadMore(item.remarks, 'Opening / Carry-Forward Balance')}</td>
+                                    <td class="amount credit-text">${formatIndianRupees(item.amount)}</td>
+                                    <td style="white-space:nowrap;">
+                                        <button type="button" class="action-btn edit-btn" onclick="editCarryForwardRow(${globalIdx})">Edit</button>
+                                        <button type="button" class="action-btn delete-btn" onclick="deleteCarryForwardEntry(${globalIdx})">Delete</button>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                    <tfoot>
+                        <tr class="total-row">
+                            <td colspan="3" style="text-align:right;">Total Wing Carry-Forward Reserve</td>
+                            <td class="amount credit-text">${formatIndianRupees(totalCF)}</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            `;
+            container.innerHTML = '';
+            container.appendChild(wrap);
+        }
+
+        function editCarryForwardRow(idx) {
+            const item = wingCarryForwardEntries[idx];
+            const row = document.getElementById(`cf-row-${idx}`);
+            if (!item || !row) return;
+            const cells = row.children;
+            cells[1].innerHTML = `<input type="date" class="editable-input" id="cf-edit-date-${idx}" value="${escapeHTML(item.date || '')}">`;
+            cells[2].innerHTML = `<input type="text" class="editable-input" id="cf-edit-rem-${idx}" value="${escapeHTML(item.remarks || '')}">`;
+            cells[3].innerHTML = `<input type="number" step="0.01" class="editable-input" id="cf-edit-amt-${idx}" value="${escapeHTML(item.amount || 0)}">`;
+            cells[4].innerHTML = `
+                <button type="button" class="action-btn save-btn" onclick="saveCarryForwardEdit(${idx})">Save</button>
+                <button type="button" class="action-btn cancel-btn" onclick="renderCarryForwardSection()">Cancel</button>
+            `;
+        }
+
+        function saveCarryForwardEdit(idx) {
+            const amt = parseFloat(document.getElementById(`cf-edit-amt-${idx}`).value);
+            if (isNaN(amt) || amt < 0) {
+                showToast('Please enter a valid carry-forward amount.');
+                return;
+            }
+            wingCarryForwardEntries[idx] = {
+                ...wingCarryForwardEntries[idx],
+                date: document.getElementById(`cf-edit-date-${idx}`).value,
+                remarks: document.getElementById(`cf-edit-rem-${idx}`).value.trim(),
+                amount: amt
+            };
+            saveData();
+            showToast('Carry-forward entry updated!');
+        }
+
+        function deleteCarryForwardEntry(idx) {
+            if (!confirm('Delete this wing carry-forward entry?')) return;
+            wingCarryForwardEntries.splice(idx, 1);
+            saveData();
+            showToast('Carry-forward entry deleted.');
+        }
+
         function renderPaymentTabList() {
+            renderCarryForwardSection();
             const lang = document.getElementById('language-select').value || 'en';
             const currentKey = getCurrentMonthKey();
             const container = document.getElementById('payment-tab-accordion');
@@ -4454,6 +4640,19 @@
         ========================================================= */
         function buildStatementLedger() {
             const entries = [];
+            (wingCarryForwardEntries || []).forEach(cf => {
+                const amt = parseFloat(cf.amount) || 0;
+                if (amt <= 0) return;
+                entries.push({
+                    type: 'credit',
+                    date: cf.date || '',
+                    sortOrder: -1,
+                    details: `Wing Carry-Forward / Opening Balance${cf.remarks ? ' - ' + cf.remarks : ''}`,
+                    paymentMode: 'Carry-Forward',
+                    credit: amt,
+                    debit: 0
+                });
+            });
             payments.forEach(p => {
                 const amt = getPaymentTotal(p);
                 const extraParts = [];
@@ -4628,12 +4827,13 @@
             const doc = new jsPDF('p', 'mm', 'a4');
 
             // Top Header Banner
+            const societyName = getSocietyName();
             doc.setFillColor(79, 70, 229);
             doc.rect(0, 0, 210, 32, 'F');
             doc.setTextColor(255, 255, 255);
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(17);
-            doc.text("GREEN PARK SOCIETY - FULL FINANCIAL STATEMENT", 105, 14, { align: "center" });
+            doc.text(`${societyName.toUpperCase()} - FULL FINANCIAL STATEMENT`, 105, 14, { align: "center" });
             doc.setFont('helvetica', 'normal');
             doc.setFontSize(10);
             doc.text(`Generated: ${new Date().toLocaleDateString()}   |   Credit: Rs. ${formatRupeesNoSymbol(grandCredit)}   |   Debit: Rs. ${formatRupeesNoSymbol(grandDebit)}   |   Balance: Rs. ${formatRupeesNoSymbol(netBalance)}`, 105, 23, { align: "center" });
@@ -4710,7 +4910,7 @@
                 cursorY = doc.lastAutoTable.finalY + (index < months.length - 1 ? 10 : 8);
             });
 
-            doc.save(`Society_Full_Statement_${new Date().toISOString().split('T')[0]}.pdf`);
+            doc.save(`${getSocietyFilePrefix()}_Full_Statement_${new Date().toISOString().split('T')[0]}.pdf`);
             showToast('Full Statement PDF downloaded!');
         }
 
@@ -4720,6 +4920,8 @@
                 showToast('No records available to export.');
                 return;
             }
+            const societyName = getSocietyName();
+            const filePrefix = getSocietyFilePrefix();
 
             if (window.ExcelJS) {
                 try {
@@ -4739,7 +4941,7 @@
                     // Title Banner
                     sheet.mergeCells('A1:G1');
                     const titleCell = sheet.getCell('A1');
-                    titleCell.value = 'GREEN PARK SOCIETY - FULL FINANCIAL STATEMENT LEDGER';
+                    titleCell.value = `${societyName.toUpperCase()} - FULL FINANCIAL STATEMENT LEDGER`;
                     titleCell.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
                     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
                     titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -4824,7 +5026,7 @@
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = `Society_Full_Statement_${new Date().toISOString().split('T')[0]}.xlsx`;
+                    a.download = `${filePrefix}_Full_Statement_${new Date().toISOString().split('T')[0]}.xlsx`;
                     a.click();
                     URL.revokeObjectURL(url);
                     showToast('Full Statement Excel (.xlsx) downloaded!');
@@ -4835,7 +5037,7 @@
             }
 
             if (window.XLSX) {
-                const aoa = [['GREEN PARK SOCIETY - FULL FINANCIAL STATEMENT'], []];
+                const aoa = [[`${societyName.toUpperCase()} - FULL FINANCIAL STATEMENT`], []];
                 months.forEach(m => {
                     aoa.push([`${m.monthTitle} (${m.shortTitle})`, `Net Amount: ₹${formatRupeesNoSymbol(m.netAmount)}`]);
                     aoa.push(['Sr. No.', 'Details', 'Date', 'Payment Mode', 'Credit', 'Debit', 'Balance']);
@@ -4848,17 +5050,18 @@
                 const wb = XLSX.utils.book_new();
                 const ws = XLSX.utils.aoa_to_sheet(aoa);
                 XLSX.utils.book_append_sheet(wb, ws, 'Statement');
-                XLSX.writeFile(wb, `Society_Full_Statement_${new Date().toISOString().split('T')[0]}.xlsx`);
+                XLSX.writeFile(wb, `${filePrefix}_Full_Statement_${new Date().toISOString().split('T')[0]}.xlsx`);
                 showToast('Full Statement Excel (.xlsx) downloaded!');
             }
         }
 
         async function generateExpensePDF() {
             const { exp, label: monthTitle } = getFilteredDashboardData();
+            const societyName = getSocietyName();
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF('p', 'mm', 'a4');
             doc.setFontSize(18);
-            doc.text("Society Expense Report", 105, 20, { align: "center" });
+            doc.text(`${societyName} - Expense Report`, 105, 20, { align: "center" });
             doc.setFontSize(12);
             doc.text(`Period: ${monthTitle}`, 105, 30, { align: "center" });
 
@@ -4884,16 +5087,17 @@
 
             doc.setFontSize(14);
             doc.text(`Total Expenses: Rs. ${formatRupeesNoSymbol(total)}`, 14, doc.lastAutoTable.finalY + 10);
-            doc.save(`Expense_Report_${monthTitle.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`);
+            doc.save(`${getSocietyFilePrefix()}_Expense_Report_${monthTitle.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`);
         }
 
         async function generateInvoicePDF() {
             const { exp, pay, label: monthTitle } = getFilteredDashboardData();
+            const societyName = getSocietyName();
             const totalExp = exp.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF('p', 'mm', 'a4');
             doc.setFontSize(18);
-            doc.text("Society Maintenance Report", 105, 20, { align: "center" });
+            doc.text(`${societyName} - Maintenance Report`, 105, 20, { align: "center" });
             doc.setFontSize(12);
             doc.text(`Period: ${monthTitle}`, 105, 30, { align: "center" });
             doc.text(`Total Expense: Rs. ${formatRupeesNoSymbol(totalExp)}`, 105, 38, { align: "center" });
@@ -4920,7 +5124,7 @@
             const totalCollected = pay.reduce((s, p) => s + getPaymentTotal(p), 0);
             doc.setFontSize(14);
             doc.text(`Total Collected: Rs. ${formatRupeesNoSymbol(totalCollected)}`, 14, doc.lastAutoTable.finalY + 10);
-            doc.save(`Maintenance_Report_${monthTitle.replace(/ /g, '_')}.pdf`);
+            doc.save(`${getSocietyFilePrefix()}_Maintenance_Report_${monthTitle.replace(/[^a-zA-Z0-9]+/g, '_')}.pdf`);
         }
 
         /* =========================================================
@@ -4965,6 +5169,15 @@
             const dayMap = {};
             let monthIn = 0, monthOut = 0;
 
+            (wingCarryForwardEntries || []).forEach((cf, idx) => {
+                if (getMonthKeyFromDate(cf.date) === monthKey) {
+                    const amt = parseFloat(cf.amount) || 0;
+                    monthIn += amt;
+                    if (!dayMap[cf.date]) dayMap[cf.date] = { credits: [], debits: [] };
+                    dayMap[cf.date].credits.push({ isCarryForward: true, amount: amt, remarks: cf.remarks, date: cf.date, globalIdx: idx });
+                }
+            });
+
             payments.forEach((p, idx) => {
                 if (getMonthKeyFromDate(p.date) === monthKey) {
                     const amt = getPaymentTotal(p);
@@ -5005,7 +5218,7 @@
             for (let day = 1; day <= daysInMonth; day++) {
                 const dateStr = `${calViewYear}-${String(calViewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                 const data = dayMap[dateStr] || { credits: [], debits: [] };
-                const dayIn = data.credits.reduce((s, c) => s + getPaymentTotal(c), 0);
+                const dayIn = data.credits.reduce((s, c) => s + (c.isCarryForward ? (parseFloat(c.amount) || 0) : getPaymentTotal(c)), 0);
                 const dayOut = data.debits.reduce((s, d) => s + (parseFloat(d.amount) || 0), 0);
 
                 const cell = document.createElement('div');
@@ -5023,6 +5236,7 @@
 
             // Render Selected Day Details Panel
             const detailPanel = document.getElementById('calendar-day-details');
+            const selectedCF = (wingCarryForwardEntries || []).filter(cf => cf.date === calSelectedDate);
             const selectedCredits = payments.filter(p => p.date === calSelectedDate);
             const selectedDebits = expenses.filter(e => e.date === calSelectedDate);
 
@@ -5030,7 +5244,7 @@
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
                     <div>
                         <h3 style="font-size:1.08rem; font-weight:800; color:var(--heading);">Transactions on ${escapeHTML(formatDateDisplay(calSelectedDate))}</h3>
-                        <p style="font-size:0.82rem; color:var(--text-muted);">${selectedCredits.length} collections, ${selectedDebits.length} expenses</p>
+                        <p style="font-size:0.82rem; color:var(--text-muted);">${selectedCredits.length + selectedCF.length} credits, ${selectedDebits.length} expenses</p>
                     </div>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
@@ -5039,9 +5253,20 @@
                 </div>
             `;
 
-            if (selectedCredits.length === 0 && selectedDebits.length === 0) {
+            if (selectedCredits.length === 0 && selectedDebits.length === 0 && selectedCF.length === 0) {
                 html += `<div class="no-data" style="padding:22px;">No transactions recorded on this date.</div>`;
             } else {
+                selectedCF.forEach(cf => {
+                    html += `
+                        <div class="cal-tx-card credit">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                                <strong>Wing Carry-Forward Reserve</strong>
+                                <span class="amount credit-text">+${formatIndianRupees(cf.amount)}</span>
+                            </div>
+                            ${cf.remarks ? `<div style="font-size:0.82rem; color:var(--text-muted); margin-top:4px;">${escapeHTML(cf.remarks)}</div>` : ''}
+                        </div>
+                    `;
+                });
                 selectedCredits.forEach(p => {
                     html += `
                         <div class="cal-tx-card credit">
@@ -5155,6 +5380,7 @@
                 }
             }
 
+            applySocietyBranding();
             populateDynamicDropdowns();
         }
 
@@ -5383,8 +5609,9 @@
             const newContact = document.getElementById('edit-profile-contact').value.trim();
             if (newName) userProfile.name = newName;
             if (newContact) userProfile.contact = newContact;
+            applySocietyBranding();
             saveData();
-            showToast('Profile information updated!');
+            showToast('Profile & Portal Name updated globally!');
         });
 
         document.getElementById('change-password-form').addEventListener('submit', (e) => {
@@ -5527,10 +5754,32 @@
             showToast("Maintenance payment added successfully!");
         });
 
+        document.getElementById('carry-forward-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const cfDate = document.getElementById('cf-date').value;
+            const cfAmount = parseFloat(document.getElementById('cf-amount').value);
+            const cfRemarks = document.getElementById('cf-remarks').value.trim();
+            if (isNaN(cfAmount) || cfAmount < 0) {
+                showToast('Please enter a valid carry-forward amount.');
+                return;
+            }
+            wingCarryForwardEntries.push({
+                id: 'cf-' + Date.now(),
+                date: cfDate,
+                amount: cfAmount,
+                remarks: cfRemarks
+            });
+            saveData();
+            e.target.reset();
+            document.getElementById('cf-date').value = new Date().toISOString().split('T')[0];
+            showToast('Wing carry-forward balance entry added!');
+        });
+
         /* =========================================================
            13. APP INITIALIZATION & AUTHENTICATION
         ========================================================= */
         function initApp() {
+            applySocietyBranding();
             populateDynamicDropdowns();
             populateMonthSelects();
             const savedLang = localStorage.getItem('preferredLanguage') || 'en';
@@ -5550,10 +5799,12 @@
             initEyeIcons();
             // Load locally cached password before login check if user changed it earlier
             loadLocalBackup();
+            applySocietyBranding();
 
             const todayIso = new Date().toISOString().split('T')[0];
             document.getElementById('exp-date').value = todayIso;
             document.getElementById('pay-date').value = todayIso;
+            document.getElementById('cf-date').value = todayIso;
 
             const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true';
             if (isLoggedIn) {
