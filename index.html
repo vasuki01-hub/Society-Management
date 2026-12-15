@@ -1601,6 +1601,7 @@
         .desc-clamp {
             display: -webkit-box;
             -webkit-line-clamp: 3;
+            line-clamp: 3;
             -webkit-box-orient: vertical;
             overflow: hidden;
             white-space: pre-wrap;
@@ -1611,6 +1612,7 @@
         .desc-clamp.expanded {
             display: block;
             -webkit-line-clamp: unset;
+            line-clamp: unset;
             overflow: visible;
         }
 
@@ -1919,6 +1921,7 @@
                     <circle cx="49" cy="15" r="6" fill="#F59E0B" />
                 </svg>
                 <div class="brand-title-group">
+                    <h1>Green Park</h1>
                     <h1 id="login-brand-name">Green Park Society</h1>
                     <div class="brand-subtitle">Society Management Portal</div>
                 </div>
@@ -1972,8 +1975,8 @@
                     <circle cx="49" cy="15" r="6" fill="#F59E0B" />
                 </svg>
                 <div class="brand-title-group">
-                    <h1 id="header-brand-title" data-lang="title">Society Maintenance &amp; Expenses Manager</h1>
-                    <div class="brand-subtitle" id="header-brand-subtitle">Green Park Society • Financial Hub</div>
+                    <h1 data-lang="title">Society Maintenance &amp; Expenses Manager</h1>
+                    <div class="brand-subtitle">Green Park Society • Block 3 Financial Hub</div>
                 </div>
             </div>
             <div class="header-right">
@@ -1997,12 +2000,14 @@
             <div class="stat-card collected">
                 <div class="stat-label" data-lang="total_collected">Total Collected</div>
                 <div id="total-collected" class="stat-value amount">₹0.00</div>
-                <div id="collected-cf-note" style="font-size:0.78rem; font-weight:700; color:var(--text-muted); display:none;"></div>
+                <div id="collected-cf-note"
+                    style="font-size:0.78rem; font-weight:700; color:var(--text-muted); display:none;"></div>
             </div>
             <div class="stat-card balance">
                 <div class="stat-label" data-lang="balance">Current Balance</div>
                 <div id="balance" class="stat-value amount">₹0.00</div>
-                <div id="balance-cf-note" style="font-size:0.78rem; font-weight:700; color:var(--text-muted); display:none;"></div>
+                <div id="balance-cf-note"
+                    style="font-size:0.78rem; font-weight:700; color:var(--text-muted); display:none;"></div>
             </div>
         </section>
 
@@ -2125,12 +2130,15 @@
             </div>
 
             <!-- Wing / Building Previous Carry-Forward Balance (Reserve Fund) -->
-            <div class="floor-progress-section" style="margin-bottom:24px; background:linear-gradient(135deg, rgba(238,242,255,0.85), rgba(236,253,245,0.85));">
+            <div class="floor-progress-section"
+                style="margin-bottom:24px; background:linear-gradient(135deg, rgba(238,242,255,0.85), rgba(236,253,245,0.85));">
                 <div class="floor-progress-header" style="margin-bottom:14px;">
                     <div>
-                        <h3 style="font-size:1.1rem; font-weight:800; color:var(--heading);">🏦 Wing / Building Carry-Forward Balance (Opening / Reserve Fund)</h3>
+                        <h3 style="font-size:1.1rem; font-weight:800; color:var(--heading);">🏦 Wing / Building
+                            Carry-Forward Balance (Opening / Reserve Fund)</h3>
                         <p style="font-size:0.84rem; color:var(--text-muted); margin-top:2px;">
-                            Track leftover funds from previous periods. Factored into overall wing balance without affecting individual flat monthly dues.
+                            Track leftover funds from previous periods. Factored into overall wing balance without
+                            affecting individual flat monthly dues.
                         </p>
                     </div>
                     <div class="floor-progress-stats" id="cf-summary-pills"></div>
@@ -3376,6 +3384,27 @@
         /* =========================================================
            5. MONTH FILTERS & DASHBOARD CHARTS
         ========================================================= */
+        function sortMonthKeysDesc(keys) {
+            return keys.slice().sort((a, b) => {
+                if (a === 'unknown' && b === 'unknown') return 0;
+                if (a === 'unknown') return 1;
+                if (b === 'unknown') return -1;
+                return b.localeCompare(a);
+            });
+        }
+
+        function compareDateDesc(a, b) {
+            return (b?.date || '').localeCompare(a?.date || '');
+        }
+
+        function sanitizePdfText(val) {
+            return String(val == null ? '' : val)
+                .replace(/₹/g, 'Rs. ')
+                .replace(/→/g, '->')
+                .replace(/—/g, '-')
+                .replace(/•/g, '|');
+        }
+
         function getMonthOptions() {
             const months = new Set();
             [...expenses, ...payments].forEach(item => {
@@ -3385,7 +3414,7 @@
                 }
             });
             months.add(getCurrentMonthKey());
-            return Array.from(months).sort().reverse();
+            return sortMonthKeysDesc(Array.from(months));
         }
 
         function populateMonthSelects() {
@@ -3535,18 +3564,16 @@
                 return total;
             }
 
-            // All Time: sum fixed maintenance only across distinct maintenance months covered by a rule (never double-counting expense-only months)
-            const payMonthKeys = new Set(payments.map(p => getMonthKeyFromDate(p.date)).filter(k => k !== 'unknown'));
-            if (payMonthKeys.size === 0) {
-                const rule = fixedMaintenanceRules[fixedMaintenanceRules.length - 1];
-                return rule ? (parseFloat(rule.amount) || 0) : 0;
-            }
-            let total = 0;
-            payMonthKeys.forEach(mKey => {
+            // All Time: apply the active rule once (current month if covered, else latest covered payment month or latest configured rule) without multiplying across months
+            const currentRule = getFixedRuleForMonth(getCurrentMonthKey());
+            if (currentRule) return parseFloat(currentRule.amount) || 0;
+            const sortedPayMonths = sortMonthKeysDesc(Array.from(new Set(payments.map(p => getMonthKeyFromDate(p.date)).filter(k => k !== 'unknown'))));
+            for (const mKey of sortedPayMonths) {
                 const rule = getFixedRuleForMonth(mKey);
-                if (rule) total += (parseFloat(rule.amount) || 0);
-            });
-            return total;
+                if (rule) return parseFloat(rule.amount) || 0;
+            }
+            const latestRule = fixedMaintenanceRules[fixedMaintenanceRules.length - 1];
+            return latestRule ? (parseFloat(latestRule.amount) || 0) : 0;
         }
 
         function renderReports() {
@@ -3783,11 +3810,11 @@
                 byMonth[key].push(e);
             });
 
-            const sortedKeys = Object.keys(byMonth).sort().reverse();
+            const sortedKeys = sortMonthKeysDesc(Object.keys(byMonth));
             let grandTotal = 0;
 
             sortedKeys.forEach(key => {
-                const monthExps = byMonth[key].slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+                const monthExps = byMonth[key].slice().sort(compareDateDesc);
                 const monthTotal = monthExps.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
                 grandTotal += monthTotal;
 
@@ -3928,7 +3955,7 @@
                 return;
             }
 
-            const sorted = wingCarryForwardEntries.slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+            const sorted = wingCarryForwardEntries.slice().sort(compareDateDesc);
             const wrap = document.createElement('div');
             wrap.className = 'table-responsive';
             wrap.innerHTML = `
@@ -3944,8 +3971,8 @@
                     </thead>
                     <tbody>
                         ${sorted.map((item, i) => {
-                            const globalIdx = wingCarryForwardEntries.indexOf(item);
-                            return `
+                const globalIdx = wingCarryForwardEntries.indexOf(item);
+                return `
                                 <tr id="cf-row-${globalIdx}">
                                     <td><strong>${i + 1}</strong></td>
                                     <td style="white-space:nowrap;">${escapeHTML(formatDateDisplay(item.date))}</td>
@@ -3957,7 +3984,7 @@
                                     </td>
                                 </tr>
                             `;
-                        }).join('')}
+            }).join('')}
                     </tbody>
                     <tfoot>
                         <tr class="total-row">
@@ -4053,11 +4080,11 @@
                 byMonth[key].push(p);
             });
 
-            const sortedKeys = Object.keys(byMonth).sort().reverse();
+            const sortedKeys = sortMonthKeysDesc(Object.keys(byMonth));
             let grandTotal = 0;
 
             sortedKeys.forEach(key => {
-                const monthPay = byMonth[key].slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+                const monthPay = byMonth[key].slice().sort(compareDateDesc);
                 const monthTotal = monthPay.reduce((s, p) => s + getPaymentTotal(p), 0);
                 grandTotal += monthTotal;
                 const isOpen = (key === currentKey) || Boolean(fromDate || tillDate);
@@ -4145,7 +4172,7 @@
                 paymentsByMonth[key].push(p);
             });
 
-            const sortedPayMonths = Object.keys(paymentsByMonth).sort().reverse();
+            const sortedPayMonths = sortMonthKeysDesc(Object.keys(paymentsByMonth));
             if (sortedPayMonths.length === 0) {
                 payContainer.innerHTML = '<div class="no-data">No maintenance payments recorded for this filter.</div>';
                 return;
@@ -4212,7 +4239,7 @@
                     const tbody = table.querySelector('tbody');
 
                     floorFlats.forEach(flat => {
-                        const flatPaymentsInMonth = monthPayments.filter(p => p.flat === flat);
+                        const flatPaymentsInMonth = monthPayments.filter(p => p.flat === flat).sort(compareDateDesc);
                         if (searchQuery && flatPaymentsInMonth.length === 0) return;
 
                         if (flatPaymentsInMonth.length === 0) {
@@ -4787,7 +4814,7 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            ${m.items.map(item => `
+                                            ${m.items.slice().reverse().map(item => `
                                                 <tr>
                                                     <td><strong>${item.srNo}</strong></td>
                                                     <td>${renderDescWithReadMore(item.details)}</td>
@@ -4827,7 +4854,7 @@
             const doc = new jsPDF('p', 'mm', 'a4');
 
             // Top Header Banner
-            const societyName = getSocietyName();
+            const societyName = sanitizePdfText(getSocietyName());
             doc.setFillColor(79, 70, 229);
             doc.rect(0, 0, 210, 32, 'F');
             doc.setTextColor(255, 255, 255);
@@ -4839,8 +4866,9 @@
             doc.text(`Generated: ${new Date().toLocaleDateString()}   |   Credit: Rs. ${formatRupeesNoSymbol(grandCredit)}   |   Debit: Rs. ${formatRupeesNoSymbol(grandDebit)}   |   Balance: Rs. ${formatRupeesNoSymbol(netBalance)}`, 105, 23, { align: "center" });
 
             let cursorY = 40;
+            const descMonths = months.slice().reverse();
 
-            months.forEach((m, index) => {
+            descMonths.forEach((m, index) => {
                 if (cursorY > 245) {
                     doc.addPage();
                     cursorY = 18;
@@ -4854,16 +4882,16 @@
                 doc.setTextColor(30, 27, 75);
                 doc.setFont('helvetica', 'bold');
                 doc.setFontSize(11);
-                doc.text(`${m.monthTitle.toUpperCase()} (${m.shortTitle})`, 18, cursorY + 7.2);
+                doc.text(sanitizePdfText(`${m.monthTitle.toUpperCase()} (${m.shortTitle})`), 18, cursorY + 7.2);
 
                 doc.setTextColor(m.netAmount >= 0 ? 5 : 225, m.netAmount >= 0 ? 150 : 29, m.netAmount >= 0 ? 105 : 72);
                 doc.text(`${netPrefix}: Rs. ${formatRupeesNoSymbol(m.netAmount)}`, 192, cursorY + 7.2, { align: "right" });
 
-                const bodyRows = m.items.map(item => [
+                const bodyRows = m.items.slice().reverse().map(item => [
                     String(item.srNo),
-                    item.details,
+                    sanitizePdfText(item.details),
                     formatDateDisplay(item.date),
-                    item.paymentMode,
+                    sanitizePdfText(item.paymentMode),
                     item.credit > 0 ? `Rs. ${formatRupeesNoSymbol(item.credit)}` : '-',
                     item.debit > 0 ? `Rs. ${formatRupeesNoSymbol(item.debit)}` : '-',
                     `Rs. ${formatRupeesNoSymbol(item.balance)}`
@@ -4872,7 +4900,7 @@
                 // End each month's table with a Total Row
                 bodyRows.push([
                     '',
-                    `TOTAL (${m.shortTitle})`,
+                    sanitizePdfText(`TOTAL (${m.shortTitle})`),
                     '',
                     '',
                     `Rs. ${formatRupeesNoSymbol(m.totalCredit)}`,
@@ -4886,12 +4914,12 @@
                     startY: cursorY + 13,
                     margin: { left: 14, right: 14 },
                     theme: 'grid',
-                    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [30, 41, 59] },
+                    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [30, 41, 59], overflow: 'linebreak', cellWidth: 'wrap' },
                     headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255], fontStyle: 'bold' },
                     alternateRowStyles: { fillColor: [248, 250, 252] },
                     columnStyles: {
-                        0: { halign: 'center', cellWidth: 13 },
-                        1: { cellWidth: 52 },
+                        0: { halign: 'center', cellWidth: 12 },
+                        1: { cellWidth: 53, overflow: 'linebreak' },
                         2: { halign: 'center', cellWidth: 20 },
                         3: { halign: 'center', cellWidth: 24 },
                         4: { halign: 'right', cellWidth: 24, textColor: [5, 150, 105], fontStyle: 'bold' },
@@ -4907,7 +4935,7 @@
                     }
                 });
 
-                cursorY = doc.lastAutoTable.finalY + (index < months.length - 1 ? 10 : 8);
+                cursorY = doc.lastAutoTable.finalY + (index < descMonths.length - 1 ? 10 : 8);
             });
 
             doc.save(`${getSocietyFilePrefix()}_Full_Statement_${new Date().toISOString().split('T')[0]}.pdf`);
@@ -4956,8 +4984,9 @@
                     sheet.getRow(2).height = 22;
 
                     let rowIdx = 4;
+                    const descMonths = months.slice().reverse();
 
-                    months.forEach(m => {
+                    descMonths.forEach(m => {
                         sheet.mergeCells(`A${rowIdx}:G${rowIdx}`);
                         const mCell = sheet.getCell(`A${rowIdx}`);
                         mCell.value = `${m.monthTitle.toUpperCase()} (${m.shortTitle})  —  Month Net Amount: ₹${formatRupeesNoSymbol(m.netAmount)}`;
@@ -4978,7 +5007,7 @@
                         });
                         rowIdx++;
 
-                        m.items.forEach((item, idx) => {
+                        m.items.slice().reverse().forEach((item, idx) => {
                             const r = sheet.getRow(rowIdx);
                             r.values = [
                                 item.srNo,
@@ -4994,7 +5023,7 @@
                                 cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgColor } };
                                 cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
                                 if (colNum === 1 || colNum === 3 || colNum === 4) cell.alignment = { horizontal: 'center', vertical: 'middle' };
-                                if (colNum === 2) cell.alignment = { horizontal: 'left', vertical: 'middle' };
+                                if (colNum === 2) cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
                                 if (colNum >= 5) {
                                     cell.alignment = { horizontal: 'right', vertical: 'middle' };
                                     cell.numFmt = '₹#,##0.00';
@@ -5038,10 +5067,10 @@
 
             if (window.XLSX) {
                 const aoa = [[`${societyName.toUpperCase()} - FULL FINANCIAL STATEMENT`], []];
-                months.forEach(m => {
+                months.slice().reverse().forEach(m => {
                     aoa.push([`${m.monthTitle} (${m.shortTitle})`, `Net Amount: ₹${formatRupeesNoSymbol(m.netAmount)}`]);
                     aoa.push(['Sr. No.', 'Details', 'Date', 'Payment Mode', 'Credit', 'Debit', 'Balance']);
-                    m.items.forEach(item => {
+                    m.items.slice().reverse().forEach(item => {
                         aoa.push([item.srNo, item.details, formatDateDisplay(item.date), item.paymentMode, item.credit || '', item.debit || '', item.balance]);
                     });
                     aoa.push(['', `TOTAL (${m.shortTitle})`, '', '', m.totalCredit, m.totalDebit, m.closingBalance]);
@@ -5057,32 +5086,43 @@
 
         async function generateExpensePDF() {
             const { exp, label: monthTitle } = getFilteredDashboardData();
-            const societyName = getSocietyName();
+            const societyName = sanitizePdfText(getSocietyName());
+            const cleanPeriod = sanitizePdfText(monthTitle);
+            const sortedExp = exp.slice().sort(compareDateDesc);
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF('p', 'mm', 'a4');
             doc.setFontSize(18);
             doc.text(`${societyName} - Expense Report`, 105, 20, { align: "center" });
             doc.setFontSize(12);
-            doc.text(`Period: ${monthTitle}`, 105, 30, { align: "center" });
+            doc.text(`Period: ${cleanPeriod}`, 105, 30, { align: "center" });
 
-            const tableData = exp.map((e, i) => [
+            const tableData = sortedExp.map((e, i) => [
                 String(i + 1),
                 formatDateDisplay(e.date),
-                e.desc,
-                e.category,
-                e.paymentMode || 'Cash',
-                formatRupeesNoSymbol(e.amount)
+                sanitizePdfText(e.desc),
+                sanitizePdfText(e.category),
+                sanitizePdfText(e.paymentMode || 'Cash'),
+                `Rs. ${formatRupeesNoSymbol(e.amount)}`
             ]);
 
-            const total = exp.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
+            const total = sortedExp.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
 
             doc.autoTable({
                 head: [['Sr.', 'Date', 'Description', 'Category', 'Payment Mode', 'Amount (Rs)']],
                 body: tableData,
                 startY: 40,
+                margin: { left: 14, right: 14 },
                 theme: 'grid',
-                headStyles: { fillColor: [79, 70, 229] },
-                columnStyles: { 5: { halign: 'right' } }
+                styles: { fontSize: 9, cellPadding: 2.5, overflow: 'linebreak', cellWidth: 'wrap' },
+                headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255], fontStyle: 'bold' },
+                columnStyles: {
+                    0: { halign: 'center', cellWidth: 12 },
+                    1: { halign: 'center', cellWidth: 24 },
+                    2: { cellWidth: 64, overflow: 'linebreak' },
+                    3: { cellWidth: 28 },
+                    4: { halign: 'center', cellWidth: 26 },
+                    5: { halign: 'right', cellWidth: 28 }
+                }
             });
 
             doc.setFontSize(14);
@@ -5092,33 +5132,49 @@
 
         async function generateInvoicePDF() {
             const { exp, pay, label: monthTitle } = getFilteredDashboardData();
-            const societyName = getSocietyName();
+            const societyName = sanitizePdfText(getSocietyName());
+            const cleanPeriod = sanitizePdfText(monthTitle);
             const totalExp = exp.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF('p', 'mm', 'a4');
             doc.setFontSize(18);
             doc.text(`${societyName} - Maintenance Report`, 105, 20, { align: "center" });
             doc.setFontSize(12);
-            doc.text(`Period: ${monthTitle}`, 105, 30, { align: "center" });
+            doc.text(`Period: ${cleanPeriod}`, 105, 30, { align: "center" });
             doc.text(`Total Expense: Rs. ${formatRupeesNoSymbol(totalExp)}`, 105, 38, { align: "center" });
 
             const tableData = allFlats.map(flat => {
-                const flatPayments = pay.filter(p => p.flat === flat);
+                const flatPayments = pay.filter(p => p.flat === flat).sort(compareDateDesc);
                 const paid = flatPayments.reduce((sum, p) => sum + getPaymentTotal(p), 0);
-                const status = flatStatus[flat] || (flatPayments.some(p => p.name) ? 'Occupied' : 'Vacant');
-                const last = flatPayments.length > 0 ? flatPayments[flatPayments.length - 1] : null;
-                const name = last ? (last.name || '—') : '—';
-                const mode = last ? (last.paymentMode || 'Cash') : '—';
-                return [flat, status, mode, formatRupeesNoSymbol(paid), name];
+                const rawStatus = flatStatus[flat] || (flatPayments.some(p => p.name) ? 'occupied' : 'vacant');
+                const status = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1);
+                const latest = flatPayments.length > 0 ? flatPayments[0] : null;
+                const name = latest ? sanitizePdfText(latest.name || '-') : '-';
+                const mode = latest ? sanitizePdfText(latest.paymentMode || 'Cash') : '-';
+                const descNotes = flatPayments
+                    .map(p => (p.desc || '').trim())
+                    .filter(Boolean)
+                    .map(sanitizePdfText);
+                const descText = descNotes.length ? descNotes.join('; ') : '-';
+                return [String(flat), status, mode, `Rs. ${formatRupeesNoSymbol(paid)}`, name, descText];
             });
 
             doc.autoTable({
-                head: [['Flat No.', 'Status', 'Payment Mode', 'Paid (Rs)', 'Owner Name']],
+                head: [['Flat No.', 'Status', 'Payment Mode', 'Paid (Rs)', 'Owner Name', 'Description']],
                 body: tableData,
                 startY: 50,
+                margin: { left: 14, right: 14 },
                 theme: 'grid',
-                headStyles: { fillColor: [16, 185, 129] },
-                columnStyles: { 3: { halign: 'right' } }
+                styles: { fontSize: 8.5, cellPadding: 2.5, overflow: 'linebreak', cellWidth: 'wrap' },
+                headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold' },
+                columnStyles: {
+                    0: { halign: 'center', cellWidth: 18 },
+                    1: { halign: 'center', cellWidth: 20 },
+                    2: { halign: 'center', cellWidth: 26 },
+                    3: { halign: 'right', cellWidth: 25 },
+                    4: { cellWidth: 35, overflow: 'linebreak' },
+                    5: { cellWidth: 58, overflow: 'linebreak' }
+                }
             });
 
             const totalCollected = pay.reduce((s, p) => s + getPaymentTotal(p), 0);
@@ -5256,7 +5312,7 @@
             if (selectedCredits.length === 0 && selectedDebits.length === 0 && selectedCF.length === 0) {
                 html += `<div class="no-data" style="padding:22px;">No transactions recorded on this date.</div>`;
             } else {
-                selectedCF.forEach(cf => {
+                selectedCF.slice().reverse().forEach(cf => {
                     html += `
                         <div class="cal-tx-card credit">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -5267,7 +5323,7 @@
                         </div>
                     `;
                 });
-                selectedCredits.forEach(p => {
+                selectedCredits.slice().reverse().forEach(p => {
                     html += `
                         <div class="cal-tx-card credit">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -5281,7 +5337,7 @@
                         </div>
                     `;
                 });
-                selectedDebits.forEach(e => {
+                selectedDebits.slice().reverse().forEach(e => {
                     const gIdx = expenses.indexOf(e);
                     html += `
                         <div class="cal-tx-card debit">
@@ -5611,6 +5667,7 @@
             if (newContact) userProfile.contact = newContact;
             applySocietyBranding();
             saveData();
+            showToast('Profile information updated!');
             showToast('Profile & Portal Name updated globally!');
         });
 
